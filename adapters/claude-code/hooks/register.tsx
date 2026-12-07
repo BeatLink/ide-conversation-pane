@@ -212,6 +212,81 @@ async function home_of($: EngineInterface): Promise<string> {
   return home_dir
 }
 
+type PeerInfo = { name: string; address: string; at: number }
+const peer_cache = new Map<string, PeerInfo>()
+const PEER_TTL_MS = 15_000
+
+async function peer_of($: EngineInterface, sessionId: string, now: number): Promise<{ name: string; address: string }> {
+  const cached = peer_cache.get(sessionId)
+  if (cached !== undefined && now - cached.at < PEER_TTL_MS) {
+    return { name: cached.name, address: cached.address }
+  }
+
+  const home = await home_of($)
+  if (home === '' || sessionId === '') {
+    return { name: '', address: '' }
+  }
+
+  let info = { name: '', address: '' }
+  try {
+    const safeId = sessionId.replace(/[^a-zA-Z0-9._-]/g, '')
+    const ran = await $.process.run([
+      'sh',
+      '-c',
+      'for f in "$1"/.claude/sessions/*.json; do [ -f "$f" ] && grep -Fq "$2" "$f" && cat "$f" && break; done',
+      '--',
+      home,
+      safeId,
+    ])
+    if (ran.exitCode === 0 && ran.stdout.trim() !== '') {
+      const meta = JSON.parse(ran.stdout) as {
+        sessionId?: string
+        name?: string
+        pid?: number
+        messagingSocketPath?: string
+      }
+      if (meta.sessionId === sessionId) {
+        const name = typeof meta.name === 'string' ? meta.name : ''
+        const address =
+          typeof meta.messagingSocketPath === 'string' && meta.messagingSocketPath !== ''
+            ? `uds:${meta.messagingSocketPath}`
+            : typeof meta.pid === 'number'
+              ? String(meta.pid)
+              : ''
+        info = { name, address }
+      }
+    }
+  } catch {
+    // peer registry unreadable or absent
+  }
+
+  peer_cache.set(sessionId, { ...info, at: now })
+  return info
+}
+
+async function copy_text($: EngineInterface, text: string, label: string): Promise<void> {
+  if (text === '') return
+  const escaped = text.replace(/'/g, "'\\''")
+  const cmd =
+    `printf '%s' '${escaped}' | ` +
+    `(command -v wl-copy >/dev/null 2>&1 && wl-copy` +
+    ` || (command -v xclip >/dev/null 2>&1 && xclip -selection clipboard)` +
+    ` || (command -v xsel >/dev/null 2>&1 && xsel --clipboard --input)` +
+    ` || (command -v pbcopy >/dev/null 2>&1 && pbcopy)` +
+    ` || (command -v clip.exe >/dev/null 2>&1 && clip.exe))`
+  try {
+    const ran = await $.process.run(['sh', '-c', cmd])
+    if (ran.exitCode === 0) {
+      await $.ui.toast(`Copied ${label}`)
+      return
+    }
+  } catch {
+    // fall through to prompt fill
+  }
+  await $.prompt.fill({ text, mode: 'insert' })
+  await $.ui.toast(`Inserted ${label} into prompt`)
+}
+
 async function facts_of($: EngineInterface, steps: Step[], home: string): Promise<Fact[]> {
   return Promise.all(
     steps.map(async (step): Promise<Fact> => {
@@ -777,6 +852,8 @@ export const register: Register = on => {
 
     const decisions = state.items.filter(i => i.kind === 'decision' && i.status === 'waiting')
     const notes = state.notes ?? []
+    const sessionId = CAPS.sessionIds ? await $.session.id().catch(() => '') : ''
+    const peer = CAPS.sessionIds && sessionId !== '' ? await peer_of($, sessionId, now) : { name: '', address: '' }
 
     return (
       <Box flexDirection="column" paddingX={1} paddingY={1} gap={1} backgroundColor={HALON.frame}>
@@ -944,6 +1021,46 @@ export const register: Register = on => {
                   </Box>
                 </Box>
               ))}
+          </Box>
+        )}
+        {CAPS.sessionIds && sessionId !== '' && (
+          <Box key="card-session" flexDirection="column" gap={1} borderStyle="round" borderColor={HALON.border} backgroundColor={HALON.card} paddingX={2} paddingY={1}>
+            {heading('session', 'Session')}
+            {!shut_sections.includes('session') && (
+              <Box flexDirection="column" gap={1}>
+                <Box key="session-id-row" flexDirection="row" alignItems="center" justifyContent="space-between" gap={2}>
+                  <Box flexDirection="row" gap={1} flexShrink={1} minWidth={0}>
+                    <Text dimColor>Session ID</Text>
+                    <Text mono wrap="truncate-end">{sessionId}</Text>
+                  </Box>
+                  <Box flexShrink={0}>
+                    <Button key="copy-session-id" variant="secondary" label="Copy" onPress={() => copy_text($, sessionId, 'session ID')} />
+                  </Box>
+                </Box>
+                {peer.name !== '' && (
+                  <Box key="peer-name-row" flexDirection="row" alignItems="center" justifyContent="space-between" gap={2}>
+                    <Box flexDirection="row" gap={1} flexShrink={1} minWidth={0}>
+                      <Text dimColor>Peer name</Text>
+                      <Text mono wrap="truncate-end">{peer.name}</Text>
+                    </Box>
+                    <Box flexShrink={0}>
+                      <Button key="copy-peer-name" variant="secondary" label="Copy" onPress={() => copy_text($, peer.name, 'peer name')} />
+                    </Box>
+                  </Box>
+                )}
+                {peer.address !== '' && (
+                  <Box key="peer-address-row" flexDirection="row" alignItems="center" justifyContent="space-between" gap={2}>
+                    <Box flexDirection="row" gap={1} flexShrink={1} minWidth={0}>
+                      <Text dimColor>Peer address</Text>
+                      <Text mono wrap="truncate-end">{peer.address}</Text>
+                    </Box>
+                    <Box flexShrink={0}>
+                      <Button key="copy-peer-address" variant="secondary" label="Copy" onPress={() => copy_text($, peer.address, 'peer address')} />
+                    </Box>
+                  </Box>
+                )}
+              </Box>
+            )}
           </Box>
         )}
         <Text dimColor size="caption">Click an id to reference it, a title for its details, ▾ to fold its children.</Text>

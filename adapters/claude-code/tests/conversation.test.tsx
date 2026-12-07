@@ -803,3 +803,52 @@ test('a subagent starts briefed on the tree, under the deepest task being worked
   expect(prompts.Explore).toMatch(/do not change it/)
   expect(prompts.Explore).not.toMatch(/Record each step/)
 })
+
+test('the session card shows the storage session ID and peer messaging IDs with copy buttons', async ($, on) => {
+  const sid = 'f570268a-f457-4d11-86f6-eaba2fd440f5'
+  const toasts: string[] = []
+  const copied: string[] = []
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.id', () => ({ value: sid }))
+  on('ui.toast', (_: unknown, e: { text?: string; message?: string }) => (toasts.push(String(e.text ?? e.message ?? JSON.stringify(e))), { value: undefined }) as never)
+  on('process.run', (_: unknown, e: { argv: string[] }) => {
+    const cmd = e.argv[2] ?? ''
+    if (cmd.includes('$HOME')) {
+      return { value: { exitCode: 0, stdout: '/home/test', stderr: '' } } as never
+    }
+    if (cmd.includes('.claude/sessions/*.json')) {
+      return {
+        value: {
+          exitCode: 0,
+          stdout: JSON.stringify({
+            sessionId: sid,
+            pid: 222684,
+            name: 'WPE-Node',
+            messagingSocketPath: '/run/user/1000/cc-socks/222684.sock',
+          }),
+          stderr: '',
+        },
+      } as never
+    }
+    if (cmd.includes('wl-copy')) {
+      copied.push(cmd)
+      return { value: { exitCode: 0, stdout: '', stderr: '' } } as never
+    }
+    return { value: { exitCode: 1, stdout: '', stderr: '' } } as never
+  })
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'vscode' })
+  expect(await ui.find({ type: 'Text', text: sid })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'WPE-Node' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'uds:/run/user/1000/cc-socks/222684.sock' })).toBeDefined()
+
+  await ui.press({ key: 'copy-session-id' })
+  await ui.press({ key: 'copy-peer-name' })
+  await ui.press({ key: 'copy-peer-address' })
+  await ui.unmount()
+
+  expect(copied.some(c => c.includes(sid))).toBe(true)
+  expect(copied.some(c => c.includes('WPE-Node'))).toBe(true)
+  expect(copied.some(c => c.includes('uds:/run/user/1000/cc-socks/222684.sock'))).toBe(true)
+  expect(toasts).toEqual(['Copied session ID', 'Copied peer name', 'Copied peer address'])
+})

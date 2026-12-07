@@ -12,6 +12,7 @@ export interface HostCapabilities {
   prPolling: boolean
   promptFill: 'direct' | 'context-pill'
   deleteConversation: boolean
+  sessionIds: boolean
 }
 
 export interface HostProfile {
@@ -39,6 +40,7 @@ export const CLAUDE_CODE_HOST: HostProfile = {
     prPolling: true,
     promptFill: 'direct',
     deleteConversation: true,
+    sessionIds: true,
   },
 }
 
@@ -58,5 +60,6 @@ export const ANTIGRAVITY_HOST: HostProfile = {
     prPolling: true,
     promptFill: 'context-pill',
     deleteConversation: true,
+    sessionIds: false,
   },
 }
