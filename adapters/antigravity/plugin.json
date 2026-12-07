@@ -1,0 +1,12 @@
+{
+  "name": "conversation",
+  "displayName": "Conversation",
+  "version": "0.22.0",
+  "description": "Live nested task tree, open decisions, and notes in a side pane and global view, shared with Claude Code.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Open the Conversation pane and show the current task tree",
+    "Sync the Conversation pane task tree with our current progress",
+    "Finalize this conversation using the pane checklist"
+  ]
+}

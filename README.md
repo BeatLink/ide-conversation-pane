@@ -1,61 +1,25 @@
-# claude-conversation-pane
+# conversation-pane
 
-A Claude Code plugin that keeps a **Conversation pane** open beside the chat: a live task tree Claude
-maintains, its open decisions, notes, usage limits, and pickers for how Claude should work.
+A shared-core **Conversation pane** plugin for **Claude Code** and **Antigravity**: a live nested task tree, open decisions, and notes kept in sync with the conversation.
 
-![The Conversation pane in a terminal session, showing a sample task tree, an open decision, notes and usage bars](docs/pane.png)
+## Architecture
+
+- **`core/`**: Pure, platform-neutral TypeScript — task tree data model & ops (`add`, `update`, `note`, `remove`), ID allocation, busiest-child status rollup, auto-close folding, `FINALIZE_RULES`, subagent briefing, git/PR tracking parsers, and LRU session persistence (`KEEP = 200`).
+- **Host capability flags (`core/capabilities.ts`)**:
+  - **Claude Code (`adapters/claude-code/`)**: `usageBars`, `autoCompact`, `subagentBriefing`, `gitToolHooks`, `prPolling`, `promptFill: 'direct'`, `deleteConversation`.
+  - **Antigravity (`adapters/antigravity/`)**: `usageBars: false`, `autoCompact: false`, `deleteConversation: true`, `promptFill: 'context-pill'`, adapted `subagentBriefing` (`PreToolUse` on `invoke_subagent` + `rules/AGENTS.md`), adapted `gitToolHooks` (`PostToolUse` on `run_command` + 60s `gh pr view` polling), and surface-gated MCP App UI (`aux_pane` + `global`).
+
+## Build & Test
+
+```bash
+npm install
+npm run typecheck
+npm test
+```
 
 ## Install
 
-At the prompt of a Claude Code terminal session:
-
-```
-/plugin install conversation --marketplace BeatLink/claude-conversation-pane
-```
-
-From a shell:
-
-```
-claude plugin install conversation --marketplace BeatLink/claude-conversation-pane
-```
-
-## Features
-
-**Task tree**
-- Claude records each request and its steps with the `tasks` tool (`mcp__conversation__tasks`);
-  ids (`a`, `a1`, `b`, ...) are fixed for the conversation.
-- Status icons: ● active, ○ open, ◐ waiting, ? decision, ✓ done, ✕ dropped. Titles are coloured by
-  state; a parent shows its busiest child.
-- Per row: click the id to insert it into the prompt, the title to open its description and a comment
-  thread, ▶ to start it, ✓ / ✕ to close it, ▾/▸ to fold it.
-- Header: New task field, Collapse all / Expand all / Expand open, Hide done, Sync tasks.
-- Auto-close: a task whose children are all finished closes and folds.
-- Auto-compact: compacts the conversation after a task closes at a chosen depth.
-
-**Decisions and notes**
-- Decisions show Claude's full explanation, a button per option and a free-text answer.
-- Notes (`n1`, `n2`, ...) hold findings and recorded decisions; add or remove them from the pane.
-
-**Git tracking**
-- Worktrees, commits and PRs from Claude's `git` and `gh` calls are added under the current task.
-- Open PRs are polled every minute for CI and review; a merge or close closes the item.
-
-**Usage**
-- A bar per rate-limit window (session, weekly, per model) with percent used and time to reset.
-- Past a threshold (80% by default) Claude asks: reduce usage, halt and resume at reset, or stop.
-  The answer carries over to other sessions for the same window.
-
-**Phase and mode**
-- Phase: **Plan** (research and propose), **Act** (default), **Review** (verify and report first),
-  **Finalize** (close everything out). Each adds its rules to the conversation.
-- Mode: **Careful** (default; edits to a repo's main checkout are refused, work lands through a
-  worktree and PR) or **Prototype** (edit main directly; `git push` is refused).
-- `/work-mode` shows both; `/work-mode <name>` sets one. Finalize and Delete buttons sit beside the
-  pickers.
-
-**Persistence**
-- The pane is saved per session and restored on resume, when Claude is handed the outline and notes.
-  The 200 most recent conversations are kept.
+- **Local install (both hosts):** run `npm run install:local` (builds both adapters, copies `adapters/claude-code` to `~/.claude/plugins/local/conversation`, and symlinks `~/.gemini/config/plugins/conversation` to `adapters/antigravity`). For fast Antigravity UI iteration without restarting the MCP server, set `CONVERSATION_APP_HTML=/path/to/app.html`.
 
 ## License
 

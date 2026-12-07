@@ -1,1 +1,4 @@
 .claude/
+node_modules/
+adapters/antigravity/dist/
+adapters/claude-code/core/

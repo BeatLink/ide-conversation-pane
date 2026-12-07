@@ -1,0 +1,7 @@
+{
+  "name": "conversation",
+  "version": "0.22.0",
+  "description": "The Conversation pane: a live nested task tree with ids, open decisions, notes, and usage bars",
+  "license": "GPL-3.0-or-later",
+  "types": "./types/index.d.ts"
+}

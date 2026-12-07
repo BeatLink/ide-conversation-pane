@@ -9,19 +9,6 @@ const PANE = {
 
 const TOOL = 'mcp__conversation__tasks'
 
-// a repo whose main checkout is /r/main and whose worktree is /r/wt
-const GIT_DIRS = new Set(['/r/main/.git'])
-const GIT_FILES = new Set(['/r/wt/.git'])
-
-function fake_repos(on: any) {
-  on('fs.exists', (_: unknown, e: { path: string }) => ({
-    value: GIT_DIRS.has(e.path) || GIT_FILES.has(e.path),
-  }))
-  on('fs.stat', (_: unknown, e: { path: string }) => ({
-    value: { kind: GIT_DIRS.has(e.path) ? 'dir' : 'file', size: 0, mtimeMs: 0, isLink: false },
-  }))
-}
-
 function quiet(on: any, session = 'test') {
   on('ui.toast', () => ({ value: undefined }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
@@ -33,54 +20,24 @@ async function run($: any, ops: unknown[]): Promise<string> {
   return String(ran.text ?? ran.result ?? ran.deny)
 }
 
-test('careful refuses an edit in a main checkout and allows a worktree', async ($, on) => {
-  fake_repos(on)
-  on('tool.call', () => ({ result: 'ok', text: 'ok', isError: false }) as never)
-
-  const main = await $.tool.call({ tool: 'Write', file_path: '/r/main/src/a.ts', content: 'x' })
-  expect(main.deny).toMatch(/careful mode refuses/)
-
-  const wt = await $.tool.call({ tool: 'Write', file_path: '/r/wt/src/a.ts', content: 'x' })
-  expect(wt.deny).toBeUndefined()
-
-  const memory = await $.tool.call({ tool: 'Write', file_path: '/home/u/.claude/memory/x.md', content: 'x' })
-  expect(memory.deny).toBeUndefined()
-})
-
-test('the mode picker in the pane switches to prototype, which allows main and refuses a push', async ($, on) => {
-  fake_repos(on)
+test('the pane bar keeps Sync tasks, Finalize and Delete, and no work-mode command is registered', async ($, on) => {
   quiet(on)
-  on('tool.call', () => ({ result: 'ok', text: 'ok', isError: false }) as never)
-  const rows = mock.session(on)
-
-  const ui = await $.ui.mount({ ...PANE, surface: 'vscode' })
-  await ui.select({ key: 'mode', value: 'prototype' })
-  await ui.unmount()
-
-  const main = await $.tool.call({ tool: 'Write', file_path: '/r/main/src/a.ts', content: 'x' })
-  expect(main.deny).toBeUndefined()
-
-  const push = await $.tool.call({ tool: 'Bash', command: 'git -C /r/main push origin main' })
-  expect(push.deny).toMatch(/commits locally only/)
-
-  expect(JSON.stringify(rows.appended())).toMatch(/Work mode: prototype/)
-})
-
-test('the phase picker defaults to act on every surface and tells the model the pick', async ($, on) => {
-  quiet(on)
-  const rows = mock.session(on)
+  const commands: string[] = []
+  on('command.register', (_: unknown, e: { name: string }) => (commands.push(e.name), { value: undefined }) as never)
+  on('tool.register', () => ({ value: undefined }))
+  on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
+  await $.session.start({ cwd: '/', surface: 'vscode', isInteractive: true } as never)
+  expect(commands).toEqual([])
 
   for (const surface of ['vscode', 'terminal', 'desktop', 'mobile'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
-    expect((await ui.find({ key: 'phase' }))?.props.value).toBe('act')
+    expect(await ui.find({ key: 'phase' })).toBeUndefined()
+    expect(await ui.find({ key: 'mode' })).toBeUndefined()
+    expect(await ui.find({ key: 'sync-tasks' })).toBeDefined()
+    expect(await ui.find({ key: 'finalize' })).toBeDefined()
+    expect(await ui.find({ key: 'delete' })).toBeDefined()
     await ui.unmount()
   }
-
-  const ui = await $.ui.mount({ ...PANE, surface: 'vscode' })
-  await ui.select({ key: 'phase', value: 'finalize' })
-  await ui.unmount()
-
-  expect(JSON.stringify(rows.appended())).toMatch(/Work phase: finalize/)
 })
 
 test('ids follow creation order per top-level branch and nest without limit', async ($, on) => {
@@ -206,8 +163,6 @@ test('the pane is saved to the store and restored into an empty pane', async ($,
     },
     expanded: [],
     showDone: true,
-    mode: 'prototype',
-    phase: 'plan',
   }
   mock.store(on, { 'session:s1': saved, saved: ['s1'] })
   on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
@@ -215,9 +170,7 @@ test('the pane is saved to the store and restored into an empty pane', async ($,
 
   await $.session.start({ cwd: '/', surface: 'vscode', isInteractive: true } as never)
   expect(await run($, [])).toMatch(/a \[open\] Kept/)
-  expect(JSON.stringify(rows.appended())).toMatch(/Work mode: prototype/)
-  expect(JSON.stringify(rows.appended())).toMatch(/Work phase: plan/)
-  expect(JSON.stringify(rows.appended())).toMatch(/Conversation pane, restored after a restart \(phase plan, mode prototype\)/)
+  expect(JSON.stringify(rows.appended())).toMatch(/Conversation pane, restored after a restart/)
   expect(JSON.stringify(rows.appended())).toMatch(/a \[open\] Kept/)
 
   await run($, [{ op: 'add', title: 'New' }])
@@ -238,8 +191,6 @@ test('a usage reading before session.start keeps the saved pane and adds its dec
     },
     expanded: [],
     showDone: true,
-    mode: 'careful',
-    phase: 'act',
   }
   const kv: Record<string, unknown> = { 'session:s3': saved, saved: ['s3'] }
   shared_store(on, kv)
@@ -328,10 +279,10 @@ test('notes are added, rewritten and removed by the tool and listed after the ou
   const added = await run($, [
     { op: 'add', title: 'Task' },
     { op: 'note', text: 'The store is per plugin' },
-    { op: 'note', text: 'Keep /work-mode', kind: 'decision' },
+    { op: 'note', text: 'Keep /delete', kind: 'decision' },
   ])
   expect(added).toMatch(/added n1\nadded n2/)
-  expect(added).toMatch(/Notes:\nn1 \[note\] The store is per plugin\nn2 \[decision\] Keep \/work-mode/)
+  expect(added).toMatch(/Notes:\nn1 \[note\] The store is per plugin\nn2 \[decision\] Keep \/delete/)
 
   const changed = await run($, [
     { op: 'update', id: 'n1', note: 'The store is per plugin name' },
@@ -360,7 +311,7 @@ test('the person adds and removes notes from the pane and Claude is told', async
   expect(told).toMatch(/removed note n1/)
 })
 
-test('the Finalize button switches to the finalize phase and asks Claude to finalize', async ($, on) => {
+test('the Finalize button gives Claude the close-out rules and asks it to finalize', async ($, on) => {
   quiet(on)
   const rows = mock.session(on)
   const sent: string[] = []
@@ -368,10 +319,10 @@ test('the Finalize button switches to the finalize phase and asks Claude to fina
 
   const ui = await $.ui.mount({ ...PANE, surface: 'vscode' })
   await ui.press({ key: 'finalize' })
-  expect((await ui.find({ key: 'phase' }))?.props.value).toBe('finalize')
   await ui.unmount()
 
-  expect(JSON.stringify(rows.appended())).toMatch(/Work phase: finalize/)
+  expect(JSON.stringify(rows.appended())).toMatch(/The person pressed Finalize/)
+  expect(JSON.stringify(rows.appended())).toMatch(/ALL WORK COMPLETED/)
   expect(sent).toEqual(['Finalize this conversation now.'])
 })
 
@@ -603,7 +554,7 @@ test('a row without children keeps an empty chevron slot', async ($, on) => {
   await ui.unmount()
 })
 
-test('auto-close marks a parent done when its children close and folds the finished branch', async ($, on) => {
+test('auto-close leaves a parent its own status when its children close, and folds the branch once it closes too', async ($, on) => {
   quiet(on)
   await run($, [
     { op: 'add', title: 'Root' },
@@ -612,10 +563,13 @@ test('auto-close marks a parent done when its children close and folds the finis
     { op: 'add', parent: 'a1', title: 'Leaf two' },
   ])
 
-  await run($, [{ op: 'update', id: 'a2', status: 'done' }])
-  expect(await run($, [])).toMatch(/a \[open\] Root/)
+  await run($, [{ op: 'update', id: 'a2', status: 'done' }, { op: 'update', id: 'a3', status: 'dropped' }])
+  expect(await run($, [])).toMatch(/a \[open\] Root\n  a1 \[open\] Mid/)
 
-  const tree = await run($, [{ op: 'update', id: 'a3', status: 'dropped' }])
+  await run($, [{ op: 'update', id: 'a1', status: 'waiting' }])
+  expect(await run($, [])).toMatch(/a1 \[waiting\] Mid/)
+
+  const tree = await run($, [{ op: 'update', id: 'a1', status: 'done' }, { op: 'update', id: 'a', status: 'done' }])
   expect(tree).toMatch(/a \[done\] Root\n  a1 \[done\] Mid/)
 
   const ui = await $.ui.mount({ ...PANE, surface: 'vscode' })
@@ -701,8 +655,8 @@ test('auto-compact compacts after a turn in which a task at the chosen depth clo
   expect((await ui.find({ key: 'compact-depth' }))?.props.value).toBe('1')
   await ui.unmount()
 
-  // closing a1 closes its parent a by auto-close: a top-level task closed
-  await run($, [{ op: 'update', id: 'a1', status: 'dropped' }])
+  // closing a1 and then its parent a closes a top-level task
+  await run($, [{ op: 'update', id: 'a1', status: 'dropped' }, { op: 'update', id: 'a', status: 'done' }])
   await $.turn.complete({ reason: 'answer', answer: 'ok' } as never)
   await clock.advance(1)
   expect(compacted).toHaveLength(1)
@@ -829,4 +783,23 @@ test('Delete asks first, then runs /delete', async ($, on) => {
   await ui.unmount()
 
   expect(ran).toEqual(['delete'])
+})
+
+test('a subagent starts briefed on the tree, under the deepest task being worked on, and a reader only to read it', async ($, on) => {
+  quiet(on)
+  const prompts: Record<string, string> = {}
+  on('agent.spawn', (_: unknown, e: { prompt: string; subagentType: string }) => ((prompts[e.subagentType] = e.prompt), { model: 'test' }) as never)
+  await run($, [
+    { op: 'add', title: 'Port the charts', status: 'active' },
+    { op: 'add', parent: 'a', title: 'X-Budget', status: 'active' },
+  ])
+
+  await $.agent.spawn({ prompt: 'Port X-Budget.', subagentType: 'general-purpose' })
+  expect(prompts['general-purpose']).toMatch(/mcp__conversation__tasks/)
+  expect(prompts['general-purpose']).toMatch(/under item a1 \("X-Budget"\)/)
+  expect(prompts['general-purpose']).toMatch(/Port X-Budget\.$/)
+
+  await $.agent.spawn({ prompt: 'Find the charts.', subagentType: 'Explore' })
+  expect(prompts.Explore).toMatch(/do not change it/)
+  expect(prompts.Explore).not.toMatch(/Record each step/)
 })

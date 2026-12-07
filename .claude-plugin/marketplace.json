@@ -1,12 +1,13 @@
 {
-  "name": "claude-conversation-pane",
+  "name": "conversation-pane",
   "owner": {
     "name": "BeatLink"
   },
   "plugins": [
     {
       "name": "conversation",
-      "source": "./"
+      "source": "./adapters/claude-code",
+      "description": "The Conversation pane: live nested task tree, open decisions, notes, and usage bars"
     }
   ],
   "description": "The Conversation pane plugin for Claude Code"
