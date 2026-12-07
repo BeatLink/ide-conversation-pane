@@ -78,9 +78,11 @@ export type Saved = {
   autoClose?: boolean
   shutSections?: string[]
   noteKind?: NoteKind
-  // capability-gated host fields (Claude Code)
+  // capability-gated host fields
   autoCompact?: boolean
   compactDepth?: number
+  compactDue?: boolean
+  leanMode?: boolean
   threshold?: number
   asked?: string[]
   resumeAt?: number

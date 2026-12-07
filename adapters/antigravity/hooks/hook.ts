@@ -5,6 +5,7 @@ import { join } from 'node:path'
 
 import {
   ANTIGRAVITY_HOST,
+  LEAN_MODE_INSTRUCTION,
   auto_fold_ids,
   commit_message,
   emptySaved,
@@ -97,13 +98,20 @@ async function handle(input: HookInput): Promise<Record<string, unknown>> {
 
   if (event === 'PreInvocation') {
     if (!sessionId) return {}
-    const pending = await store.drainPending(sessionId)
-    if (pending.length === 0) return {}
+    const [pending, saved] = await Promise.all([store.drainPending(sessionId), load_session(store, sessionId)])
+    const parts: string[] = []
+    if (pending.length > 0) {
+      parts.push(`[Conversation pane] Updates made in the pane:\n${pending.join('\n')}`)
+    }
+    if (saved?.leanMode) {
+      parts.push(`[Conversation pane] Lean mode is ON. ${LEAN_MODE_INSTRUCTION}`)
+    }
+    if (parts.length === 0) return {}
     return {
       injectSteps: [
         {
           systemMessage: {
-            systemMessage: `[Conversation pane] Updates made in the pane:\n${pending.join('\n')}`,
+            systemMessage: parts.join('\n\n'),
           },
         },
       ],

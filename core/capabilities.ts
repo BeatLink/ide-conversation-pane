@@ -4,7 +4,9 @@ export type HostId = 'claude-code' | 'antigravity'
 
 export interface HostCapabilities {
   usageBars: boolean
+  manualUsageControls: boolean
   autoCompact: boolean
+  compactReminder: boolean
   subagentBriefing: boolean
   gitToolHooks: boolean
   prPolling: boolean
@@ -29,7 +31,9 @@ export const CLAUDE_CODE_HOST: HostProfile = {
   questionToolName: 'AskUserQuestion',
   capabilities: {
     usageBars: true,
+    manualUsageControls: false,
     autoCompact: true,
+    compactReminder: false,
     subagentBriefing: true,
     gitToolHooks: true,
     prPolling: true,
@@ -46,7 +50,9 @@ export const ANTIGRAVITY_HOST: HostProfile = {
   questionToolName: 'ask_question',
   capabilities: {
     usageBars: false,
+    manualUsageControls: true,
     autoCompact: false,
+    compactReminder: true,
     subagentBriefing: true,
     gitToolHooks: true,
     prPolling: true,

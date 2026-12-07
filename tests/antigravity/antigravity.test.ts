@@ -33,7 +33,9 @@ describe('antigravity/PaneService & FileStore', () => {
       assert.match(res.text, /added a\nadded a1\nadded n1/)
       assert.equal(res.snapshot.sessionId, 'conv-1')
       assert.equal(res.snapshot.capabilities.usageBars, false)
+      assert.equal(res.snapshot.capabilities.manualUsageControls, true)
       assert.equal(res.snapshot.capabilities.autoCompact, false)
+      assert.equal(res.snapshot.capabilities.compactReminder, true)
       assert.equal(res.snapshot.capabilities.deleteConversation, true)
       assert.equal(res.snapshot.sessions.length, 1)
       assert.equal(res.snapshot.sessions[0]?.openDecisions, 1)
@@ -46,8 +48,25 @@ describe('antigravity/PaneService & FileStore', () => {
       assert.equal(dec?.note, 'Separate')
       assert.deepEqual(dec?.comments, [{ by: 'person', text: 'Separate' }])
 
-      // Mark status queues pending notice for model
-      await service.mutate({ type: 'mark_status', id: 'a', status: 'done' }, 'conv-1')
+      // Mark status queues pending notice for model and triggers compact reminder when enabled
+      await service.mutate({ type: 'set_auto_compact', value: true }, 'conv-1')
+      await service.mutate({ type: 'set_compact_depth', depth: 1 }, 'conv-1')
+      const closedTop = await service.mutate({ type: 'mark_status', id: 'a', status: 'done' }, 'conv-1')
+      assert.equal(closedTop.snapshot.saved.compactDue, true)
+      const dismissed = await service.mutate({ type: 'dismiss_compact_due' }, 'conv-1')
+      assert.equal(dismissed.snapshot.saved.compactDue, false)
+
+      // Pause & resume timer
+      const paused = await service.mutate(
+        { type: 'set_resume_at', resumeAt: Date.now() + 60_000, pauseAgent: true },
+        'conv-1',
+      )
+      assert.ok((paused.snapshot.saved.resumeAt ?? 0) > Date.now())
+      assert.match(paused.messageToSend ?? '', /Finish only the step in progress/)
+      const resumed = await service.mutate({ type: 'trigger_resume' }, 'conv-1')
+      assert.equal(resumed.snapshot.saved.resumeAt, 0)
+      assert.match(resumed.messageToSend ?? '', /Resume the work in the conversation pane/)
+
       const readBack = await service.runTasksOps([], 'conv-1')
       assert.match(readBack.text, /Recent pane updates:/)
       assert.match(readBack.text, /The person marked a \(Build Antigravity adapter\) done/)
@@ -101,11 +120,12 @@ describe('antigravity/dist artifacts & hooks', () => {
       const steps = start.injectSteps as Array<{ systemMessage?: { systemMessage?: string } }>
       assert.match(steps[0]?.systemMessage?.systemMessage ?? '', /Session ID: conv-hook-1/)
 
-      // Seed an active task and pending notice
+      // Seed an active task, pending notice, and lean mode
       const store = new FileStore(dir)
       const service = new PaneService(store)
       await service.runTasksOps([{ op: 'add', title: 'Refactor core', status: 'active' }], 'conv-hook-1')
       await service.mutate({ type: 'add_note', text: 'Keep store separate' }, 'conv-hook-1')
+      await service.mutate({ type: 'set_lean_mode', value: true }, 'conv-hook-1')
 
       const preInv = runHook({
         hookEventName: 'PreInvocation',
@@ -113,6 +133,7 @@ describe('antigravity/dist artifacts & hooks', () => {
       })
       const invSteps = preInv.injectSteps as Array<{ systemMessage?: { systemMessage?: string } }>
       assert.match(invSteps[0]?.systemMessage?.systemMessage ?? '', /Keep store separate/)
+      assert.match(invSteps[0]?.systemMessage?.systemMessage ?? '', /Lean mode is ON/)
 
       const sub = runHook({
         hookEventName: 'PreToolUse',

@@ -1,9 +1,11 @@
 import {
   ANTIGRAVITY_HOST,
+  RESUME_PROMPT,
   SYNC_PROMPT,
   apply,
   auto_fold_ids,
   branches,
+  closed_at,
   delete_session,
   emptySaved,
   finalize_rules,
@@ -11,6 +13,7 @@ import {
   list_session_ids,
   load_session,
   pane_text,
+  pause_prompt,
   save_session,
   tree_of,
 } from '../../../core/index.ts'
@@ -43,6 +46,13 @@ export type PaneAction =
   | { type: 'expand_open' }
   | { type: 'set_show_done'; value: boolean }
   | { type: 'set_auto_close'; value: boolean }
+  | { type: 'set_auto_compact'; value: boolean }
+  | { type: 'set_compact_depth'; depth: number }
+  | { type: 'dismiss_compact_due' }
+  | { type: 'set_lean_mode'; value: boolean }
+  | { type: 'set_resume_at'; resumeAt: number; pauseAgent?: boolean }
+  | { type: 'clear_resume' }
+  | { type: 'trigger_resume' }
   | { type: 'toggle_section'; section: string }
   | { type: 'set_note_kind'; kind: NoteKind }
   | { type: 'add_task'; title: string }
@@ -117,6 +127,11 @@ export class PaneService {
         folded: existing.folded ?? [],
         shutSections: existing.shutSections ?? [],
         autoClose: existing.autoClose ?? true,
+        autoCompact: existing.autoCompact ?? false,
+        compactDepth: existing.compactDepth ?? 1,
+        compactDue: existing.compactDue ?? false,
+        leanMode: existing.leanMode ?? false,
+        resumeAt: existing.resumeAt ?? 0,
         noteKind: existing.noteKind ?? 'note',
       }
     }
@@ -168,10 +183,16 @@ export class PaneService {
       current.autoClose ?? true,
     )
 
+    const compactDue =
+      (current.compactDue ?? false) ||
+      ((current.autoCompact ?? false) &&
+        closed_at(beforeItems, applied.state.items, current.compactDepth ?? 1).length > 0)
+
     const updated: Saved = {
       ...current,
       tasks: applied.state,
       folded: nextFolded,
+      compactDue,
       updatedAt: Date.now(),
     }
 
@@ -240,6 +261,45 @@ export class PaneService {
       }
       case 'set_auto_close': {
         next.autoClose = action.value
+        break
+      }
+      case 'set_auto_compact': {
+        next.autoCompact = action.value
+        if (!action.value) next.compactDue = false
+        break
+      }
+      case 'set_compact_depth': {
+        next.compactDepth = Math.max(0, Math.min(3, Math.floor(action.depth)))
+        break
+      }
+      case 'dismiss_compact_due': {
+        next.compactDue = false
+        break
+      }
+      case 'set_lean_mode': {
+        next.leanMode = action.value
+        await this.store.pushPending(
+          sessionId,
+          action.value
+            ? 'The person turned Lean mode ON in the conversation pane.'
+            : 'The person turned Lean mode OFF in the conversation pane.',
+        )
+        break
+      }
+      case 'set_resume_at': {
+        next.resumeAt = action.resumeAt > 0 ? action.resumeAt : 0
+        if (next.resumeAt > 0 && action.pauseAgent) {
+          messageToSend = pause_prompt(next.resumeAt)
+        }
+        break
+      }
+      case 'clear_resume': {
+        next.resumeAt = 0
+        break
+      }
+      case 'trigger_resume': {
+        next.resumeAt = 0
+        messageToSend = RESUME_PROMPT
         break
       }
       case 'toggle_section': {
@@ -327,6 +387,9 @@ export class PaneService {
 
     if (next.tasks !== current.tasks) {
       next.folded = auto_fold_ids(beforeItems, next.tasks.items, next.folded ?? [], next.autoClose ?? true)
+      if ((next.autoCompact ?? false) && closed_at(beforeItems, next.tasks.items, next.compactDepth ?? 1).length > 0) {
+        next.compactDue = true
+      }
     }
     next.updatedAt = Date.now()
     await save_session(this.store, sessionId, next)

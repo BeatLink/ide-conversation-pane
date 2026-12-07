@@ -425,3 +425,88 @@ html, body {
   color: var(--text-primary);
   font-size: 11px;
 }
+
+.compact-select {
+  padding: 2px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--border-default);
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 11px;
+}
+
+.compact-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-warning);
+  background: color-mix(in srgb, var(--border-warning) 10%, var(--bg-card));
+  font-size: 12px;
+}
+
+.usage-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.usage-pills {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.pill {
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.pill-warning {
+  background: color-mix(in srgb, var(--border-warning) 18%, var(--bg-card));
+  color: var(--text-warning);
+}
+
+.pill-info {
+  background: color-mix(in srgb, var(--accent-bg) 16%, var(--bg-card));
+  color: var(--text-info);
+}
+
+.usage-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.usage-desc {
+  font-size: 12px;
+}
+
+.resume-status {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-info);
+}
+
+.time-form {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.time-input {
+  padding: 4px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--border-default);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 12px;
+}

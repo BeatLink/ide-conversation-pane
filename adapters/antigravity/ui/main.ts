@@ -22,8 +22,59 @@ let busy = false
 let askDelete = false
 let toastText = ''
 let toastTimer: number | undefined
+let resumeTimer: number | undefined
+let triggeredResumeAt = 0
 let canMessage = false
 let canUpdateContext = false
+
+const COMPACT_DEPTH_OPTIONS = [
+  { value: 0, label: 'after any task' },
+  { value: 1, label: 'after top-level' },
+  { value: 2, label: 'after depth 2' },
+  { value: 3, label: 'after depth 3' },
+]
+
+function formatCountdown(targetMs: number, nowMs: number): string {
+  const mins = Math.max(0, Math.ceil((targetMs - nowMs) / 60_000))
+  const hours = Math.floor(mins / 60)
+  const rem = mins % 60
+  return hours > 0 ? `${hours}h ${rem}m` : `${mins}m`
+}
+
+function parseTimeToNextEpoch(hhmm: string): number | null {
+  const m = hhmm.match(/^(\d{1,2}):(\d{2})$/)
+  if (!m) return null
+  const h = Number(m[1])
+  const min = Number(m[2])
+  if (h < 0 || h > 23 || min < 0 || min > 59) return null
+  const now = new Date()
+  const target = new Date(now)
+  target.setHours(h, min, 0, 0)
+  if (target.getTime() <= now.getTime()) {
+    target.setDate(target.getDate() + 1)
+  }
+  return target.getTime()
+}
+
+function syncResumeTimer(): void {
+  if (resumeTimer !== undefined) {
+    window.clearTimeout(resumeTimer)
+    resumeTimer = undefined
+  }
+  const at = snapshot?.saved.resumeAt ?? 0
+  if (at <= 0) return
+  const delay = at - Date.now()
+  if (delay <= 0) {
+    if (triggeredResumeAt !== at) {
+      triggeredResumeAt = at
+      void mutate({ type: 'trigger_resume' })
+    }
+    return
+  }
+  resumeTimer = window.setTimeout(() => {
+    syncResumeTimer()
+  }, Math.min(delay + 250, 60_000))
+}
 
 function showToast(text: string): void {
   toastText = text
@@ -110,9 +161,16 @@ async function mutate(action: PaneAction, sessionOverride?: string): Promise<voi
     if (data?.snapshot) {
       snapshot = data.snapshot
     }
+    syncResumeTimer()
     if (action.type === 'delete_conversation') {
       askDelete = false
       showToast(data?.deletedHostConversation ? 'Deleted conversation' : 'Removed from pane')
+    } else if (action.type === 'set_lean_mode') {
+      showToast(action.value ? 'Lean mode enabled' : 'Lean mode disabled')
+    } else if (action.type === 'set_resume_at') {
+      showToast('Auto-resume timer set')
+    } else if (action.type === 'trigger_resume') {
+      showToast('Resuming conversation')
     } else {
       render()
     }
@@ -136,6 +194,7 @@ async function refresh(sessionId?: string): Promise<void> {
     const data = res.structuredContent as PaneSnapshot | undefined
     if (data && data.saved) {
       snapshot = data
+      syncResumeTimer()
       render()
     }
   } catch {
@@ -418,6 +477,27 @@ function render(): void {
   )
 
   const controls = el('div', { className: 'controls' })
+  if (current.capabilities.compactReminder) {
+    const autoCompactOn = saved.autoCompact ?? false
+    const compactDepth = saved.compactDepth ?? 1
+    const autoCompactBtn = el(
+      'button',
+      { className: 'btn btn-plain', type: 'button', title: 'Remind to run /compact when a task closes' },
+      autoCompactOn ? 'Auto-compact: on' : 'Auto-compact: off',
+    )
+    autoCompactBtn.onclick = () => void mutate({ type: 'set_auto_compact', value: !autoCompactOn })
+    controls.append(autoCompactBtn)
+
+    if (autoCompactOn) {
+      const depthSelect = el('select', { className: 'compact-select', title: 'Auto-compact reminder depth' })
+      for (const opt of COMPACT_DEPTH_OPTIONS) {
+        depthSelect.append(el('option', { value: String(opt.value), selected: opt.value === compactDepth }, opt.label))
+      }
+      depthSelect.onchange = () => void mutate({ type: 'set_compact_depth', depth: Number(depthSelect.value) })
+      controls.append(depthSelect)
+    }
+  }
+
   const autoCloseBtn = el(
     'button',
     { className: 'btn btn-plain', type: 'button' },
@@ -445,6 +525,18 @@ function render(): void {
   controls.append(autoCloseBtn, foldAllBtn, expandOpenBtn, toggleDoneBtn)
   header.append(stats, controls)
   tasksCard.append(header)
+
+  if (current.capabilities.compactReminder && saved.compactDue) {
+    const banner = el('div', { className: 'compact-banner' })
+    const depthLabel = COMPACT_DEPTH_OPTIONS.find(o => o.value === (saved.compactDepth ?? 1))?.label ?? 'at target depth'
+    banner.append(
+      el('span', {}, `Task closed (${depthLabel}) — run /compact in chat to free context.`),
+    )
+    const dismissBtn = el('button', { className: 'btn btn-plain', type: 'button' }, 'Dismiss')
+    dismissBtn.onclick = () => void mutate({ type: 'dismiss_compact_due' })
+    banner.append(dismissBtn)
+    tasksCard.append(banner)
+  }
 
   if (tree.length === 0) {
     tasksCard.append(
@@ -545,6 +637,89 @@ function render(): void {
   }
   pane.append(notesCard)
 
+  // Usage & pacing card (Antigravity adapted controls)
+  if (current.capabilities.manualUsageControls) {
+    const usageClosed = shutSections.has('usage')
+    const leanOn = saved.leanMode ?? false
+    const resumeAt = saved.resumeAt ?? 0
+    const now = Date.now()
+    const hasResume = resumeAt > now
+
+    const usageCard = el('div', { className: 'card' })
+    const usageHeader = el('div', { className: 'usage-header' })
+    const usageHeading = el(
+      'button',
+      { className: 'btn btn-plain section-heading', type: 'button' },
+      `${usageClosed ? '▸' : '▾'} Usage & pacing`,
+    )
+    usageHeading.onclick = () => void mutate({ type: 'toggle_section', section: 'usage' })
+    usageHeader.append(usageHeading)
+
+    const pills = el('div', { className: 'usage-pills' })
+    if (leanOn) pills.append(el('span', { className: 'pill pill-warning' }, 'Lean mode'))
+    if (hasResume) pills.append(el('span', { className: 'pill pill-info' }, `Resumes in ${formatCountdown(resumeAt, now)}`))
+    usageHeader.append(pills)
+    usageCard.append(usageHeader)
+
+    if (!usageClosed) {
+      // Lean mode toggle
+      const leanRow = el('div', { className: 'usage-row' })
+      const leanBtn = el(
+        'button',
+        { className: leanOn ? 'btn btn-primary' : 'btn', type: 'button' },
+        leanOn ? 'Lean mode: on' : 'Lean mode: off',
+      )
+      leanBtn.onclick = () => void mutate({ type: 'set_lean_mode', value: !leanOn })
+      leanRow.append(
+        leanBtn,
+        el('span', { className: 'muted usage-desc' }, 'Guides each turn toward shorter replies and narrower tool calls.'),
+      )
+      usageCard.append(leanRow)
+
+      // Manual pause & auto-resume timer
+      const resumeRow = el('div', { className: 'usage-row' })
+      if (hasResume) {
+        const atStr = new Date(resumeAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        resumeRow.append(
+          el('span', { className: 'resume-status' }, `Paused — resumes at ${atStr} (in ${formatCountdown(resumeAt, now)})`),
+        )
+        const resumeNowBtn = el('button', { className: 'btn btn-primary', type: 'button' }, 'Resume now')
+        resumeNowBtn.onclick = () => void mutate({ type: 'trigger_resume' })
+        const cancelResumeBtn = el('button', { className: 'btn btn-plain', type: 'button' }, 'Cancel')
+        cancelResumeBtn.onclick = () => void mutate({ type: 'clear_resume' })
+        resumeRow.append(resumeNowBtn, cancelResumeBtn)
+      } else {
+        resumeRow.append(el('span', { className: 'muted' }, 'Pause & resume:'))
+        for (const [label, mins] of [
+          ['+15m', 15],
+          ['+30m', 30],
+          ['+1h', 60],
+          ['+2h', 120],
+        ] as const) {
+          const presetBtn = el('button', { className: 'btn', type: 'button' }, label)
+          presetBtn.onclick = () =>
+            void mutate({ type: 'set_resume_at', resumeAt: Date.now() + mins * 60_000, pauseAgent: canMessage })
+          resumeRow.append(presetBtn)
+        }
+
+        const timeForm = el('form', { className: 'time-form' })
+        const timeInput = el('input', { type: 'time', className: 'time-input', title: 'Resume at local time' })
+        const setBtn = el('button', { className: 'btn', type: 'submit' }, 'Set')
+        timeForm.onsubmit = ev => {
+          ev.preventDefault()
+          const target = parseTimeToNextEpoch(timeInput.value)
+          if (target === null) return
+          void mutate({ type: 'set_resume_at', resumeAt: target, pauseAgent: canMessage })
+        }
+        timeForm.append(timeInput, setBtn)
+        resumeRow.append(timeForm)
+      }
+      usageCard.append(resumeRow)
+    }
+
+    pane.append(usageCard)
+  }
+
   // Footer
   const footer = el(
     'div',
@@ -566,6 +741,7 @@ app.ontoolresult = result => {
   const data = result.structuredContent as PaneSnapshot | undefined
   if (data && data.saved) {
     snapshot = data
+    syncResumeTimer()
     render()
   }
 }
