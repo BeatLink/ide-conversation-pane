@@ -1,4 +1,4 @@
-# conversation-pane
+# ide-conversation-pane
 
 A shared-core **Conversation pane** plugin for **Claude Code** and **Antigravity**: a live nested task tree, open decisions, and notes kept in sync with the conversation.
 
@@ -6,7 +6,7 @@ A shared-core **Conversation pane** plugin for **Claude Code** and **Antigravity
 
 - **`core/`**: Pure, platform-neutral TypeScript — task tree data model & ops (`add`, `update`, `note`, `remove`), ID allocation, busiest-child status rollup, auto-close folding, `FINALIZE_RULES`, subagent briefing, git/PR tracking parsers, and LRU session persistence (`KEEP = 200`).
 - **Host capability flags (`core/capabilities.ts`)**:
-  - **Claude Code (`adapters/claude-code/`)**: `usageBars`, `autoCompact`, `subagentBriefing`, `gitToolHooks`, `prPolling`, `promptFill: 'direct'`, `deleteConversation`.
+  - **Claude Code (`adapters/claude-code/`)**: `usageBars`, `autoCompact`, `subagentBriefing`, `gitToolHooks`, `prPolling`, `promptFill: 'direct'`, `deleteConversation`, `sessionIds`.
   - **Antigravity (`adapters/antigravity/`)**: `usageBars: false`, `manualUsageControls: true` (lean-mode `PreInvocation` toggle + pause/auto-resume timer), `autoCompact: false`, `compactReminder: true` (`/compact` depth reminder banner), `deleteConversation: true`, `promptFill: 'context-pill'`, adapted `subagentBriefing` (`PreToolUse` on `invoke_subagent` + `rules/AGENTS.md`), adapted `gitToolHooks` (`PostToolUse` on `run_command` + 60s `gh pr view` polling), and surface-gated MCP App UI (`aux_pane` + `global`).
 
 ## Build & Test

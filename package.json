@@ -1,5 +1,5 @@
 {
-  "name": "conversation-pane",
+  "name": "ide-conversation-pane",
   "version": "0.22.0",
   "private": true,
   "description": "Shared-core Conversation pane plugin for Claude Code and Antigravity: live nested task tree, open decisions, and notes.",
