@@ -5,7 +5,9 @@ import {
   apply,
   auto_fold_ids,
   branches,
+  cancel_delete,
   closed_at,
+  confirm_delete,
   delete_session,
   emptySaved,
   finalize_rules,
@@ -61,6 +63,8 @@ export type PaneAction =
   | { type: 'answer'; id: string; text: string }
   | { type: 'add_note'; text: string; kind?: NoteKind }
   | { type: 'remove_note'; id: string }
+  | { type: 'confirm_delete' }
+  | { type: 'cancel_delete' }
   | { type: 'delete_conversation' }
 
 export type HostDeleter = (sessionId: string) => Promise<boolean>
@@ -370,6 +374,31 @@ export class PaneService {
           await this.store.pushPending(
             sessionId,
             `The person added ${kind} ${id} in the conversation pane: ${body}`,
+          )
+        }
+        break
+      }
+      case 'confirm_delete': {
+        const done = confirm_delete(current.tasks)
+        next.tasks = done.state
+        const gone = new Set(done.deleted.map(i => i.id))
+        next.expanded = (current.expanded ?? []).filter(id => !gone.has(id))
+        next.folded = (current.folded ?? []).filter(id => !gone.has(id))
+        if (gone.size > 0) {
+          await this.store.pushPending(
+            sessionId,
+            `The person confirmed deleting ${[...gone].join(', ')} from the conversation pane; they are gone.`,
+          )
+        }
+        break
+      }
+      case 'cancel_delete': {
+        const done = cancel_delete(current.tasks)
+        next.tasks = done.state
+        if (done.kept.length > 0) {
+          await this.store.pushPending(
+            sessionId,
+            `The person declined deleting ${done.kept.join(', ')}; they stay in the conversation pane.`,
           )
         }
         break

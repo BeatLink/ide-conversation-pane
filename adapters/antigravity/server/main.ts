@@ -52,9 +52,13 @@ function parseArgs(argv: string[]): { dataDir: string; appHtmlPath: string } {
 }
 
 const OpSchema = z.object({
-  op: z.enum(['add', 'update', 'note', 'remove']),
+  op: z.enum(['add', 'update', 'note', 'remove', 'delete']),
   text: z.string().optional().describe('note: the note text'),
   id: z.string().optional().describe('update or remove: the item or note id'),
+  ids: z
+    .array(z.string())
+    .optional()
+    .describe('delete: the items to delete, each with its subtree, once the person confirms in the pane'),
   parent: z.string().optional().describe('add: triggering parent item id; update: move under parent'),
   kind: z.enum(['task', 'decision', 'note']).optional().describe('add: task or decision; note: note or decision'),
   title: z.string().optional().describe('a short line'),
@@ -91,6 +95,8 @@ const MutateActionSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('answer'), id: z.string(), text: z.string() }),
   z.object({ type: z.literal('add_note'), text: z.string(), kind: z.enum(['note', 'decision']).optional() }),
   z.object({ type: z.literal('remove_note'), id: z.string() }),
+  z.object({ type: z.literal('confirm_delete') }),
+  z.object({ type: z.literal('cancel_delete') }),
   z.object({ type: z.literal('delete_conversation') }),
 ])
 

@@ -53,16 +53,33 @@ export function apply(
   let { items, roots, counters } = state
   let notes = state.notes ?? []
   let noteCount = state.noteCount ?? 0
+  let staged = state.pendingDelete ?? []
   const lines: string[] = []
 
   for (const op of ops) {
-    if (op.op === 'note') {
+    if (op.op === 'delete') {
+      const asked = [...(op.ids ?? []), ...(op.id === undefined ? [] : [op.id])]
+      const missing = asked.filter(id => !items.some(i => i.id === id))
+      const found = asked.filter(id => items.some(i => i.id === id))
+      const fresh = with_subtrees(items, found).filter(id => !staged.includes(id))
+
+      if (missing.length > 0) lines.push(`skipped: no item ${missing.join(', ')}`)
+      if (fresh.length === 0) {
+        if (found.length > 0) lines.push(`already awaiting deletion: ${found.join(', ')}`)
+        continue
+      }
+
+      staged = [...staged, ...fresh]
+      lines.push(
+        `asked the person to confirm deleting ${fresh.join(', ')}; nothing is removed until they press Delete in the pane, and their answer arrives as a message`,
+      )
+    } else if (op.op === 'note') {
       noteCount += 1
       notes = [...notes, { id: `n${noteCount}`, kind: op.kind ?? 'note', text: op.text }]
       lines.push(`added n${noteCount}`)
     } else if (op.op === 'remove') {
       if (!notes.some(n => n.id === op.id)) {
-        lines.push(`skipped: no note ${op.id}; tasks are dropped, not removed`)
+        lines.push(`skipped: no note ${op.id}; op delete removes tasks, once the person confirms`)
         continue
       }
 
@@ -134,7 +151,37 @@ export function apply(
     }
   }
 
-  return { state: { items, roots, counters, notes, noteCount }, lines }
+  return {
+    state: { items, roots, counters, notes, noteCount, ...(staged.length > 0 ? { pendingDelete: staged } : {}) },
+    lines,
+  }
+}
+
+// The ids given and every item under them, in tree order
+export function with_subtrees(items: Item[], ids: string[]): string[] {
+  const keep = new Set<string>()
+  const add = (id: string): void => {
+    keep.add(id)
+    for (const c of items.filter(i => i.parent === id)) add(c.id)
+  }
+  for (const id of ids) if (items.some(i => i.id === id)) add(id)
+  return items.filter(i => keep.has(i.id)).map(i => i.id)
+}
+
+// The person confirmed: removes the staged items and anything added under them since
+export function confirm_delete(state: Tasks): { state: Tasks; deleted: Item[] } {
+  const gone = new Set(with_subtrees(state.items, state.pendingDelete ?? []))
+  const { pendingDelete: _staged, ...rest } = state
+  return {
+    state: { ...rest, items: state.items.filter(i => !gone.has(i.id)) },
+    deleted: state.items.filter(i => gone.has(i.id)),
+  }
+}
+
+// The person kept them: clears the request
+export function cancel_delete(state: Tasks): { state: Tasks; kept: string[] } {
+  const { pendingDelete, ...rest } = state
+  return { state: rest, kept: (pendingDelete ?? []).filter(id => state.items.some(i => i.id === id)) }
 }
 
 // A parent that is not closed shows its busiest child's status, so a branch
@@ -244,11 +291,16 @@ export function outline(nodes: Node[], depth = 0): string[] {
   ])
 }
 
-// The pane as the model reads it: the outline, then the notes
+// The pane as the model reads it: the outline, the notes, then any deletion awaiting the person
 export function pane_text(state: Tasks): string[] {
   const notes = (state.notes ?? []).map(n => `${n.id} [${n.kind}] ${n.text}`)
+  const staged = state.pendingDelete ?? []
 
-  return [...outline(tree_of(state.items)), ...(notes.length > 0 ? ['', 'Notes:', ...notes] : [])]
+  return [
+    ...outline(tree_of(state.items)),
+    ...(notes.length > 0 ? ['', 'Notes:', ...notes] : []),
+    ...(staged.length > 0 ? ['', `Awaiting the person's confirmation to delete: ${staged.join(', ')}`] : []),
+  ]
 }
 
 export function explanation_paragraphs(item: Item): string[] {

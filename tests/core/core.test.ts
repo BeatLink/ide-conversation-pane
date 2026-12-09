@@ -7,7 +7,9 @@ import {
   EMPTY_TASKS,
   apply,
   auto_fold_ids,
+  cancel_delete,
   closed_at,
+  confirm_delete,
   count,
   emptySaved,
   finalize_rules,
@@ -82,10 +84,37 @@ describe('core/tree', () => {
       { op: 'remove', id: 'n2' },
       { op: 'remove', id: 'a' },
     ])
-    assert.ok(r2.lines.includes('skipped: no note a; tasks are dropped, not removed'))
+    assert.ok(r2.lines.includes('skipped: no note a; op delete removes tasks, once the person confirms'))
     const text = pane_text(r2.state).join('\n')
     assert.match(text, /Notes:\nn1 \[note\] Edited note/)
     assert.doesNotMatch(text, /n2/)
+  })
+
+  it('stages a bulk delete with subtrees and removes only on confirm', () => {
+    const s1 = apply(EMPTY_TASKS, [
+      { op: 'add', title: 'Keep' },
+      { op: 'add', title: 'Gone' },
+      { op: 'add', parent: 'b', title: 'Gone child' },
+      { op: 'add', title: 'Also gone' },
+    ]).state
+    const r2 = apply(s1, [{ op: 'delete', ids: ['b', 'c', 'zz'] }])
+    assert.deepEqual(r2.state.pendingDelete, ['b', 'b1', 'c'])
+    assert.equal(r2.state.items.length, 4)
+    assert.ok(r2.lines.includes('skipped: no item zz'))
+    assert.match(pane_text(r2.state).join('\n'), /Awaiting the person's confirmation to delete: b, b1, c/)
+
+    // a child added after the request goes with its parent
+    const s3 = apply(r2.state, [{ op: 'add', parent: 'b', title: 'Late child' }]).state
+    const done = confirm_delete(s3)
+    assert.deepEqual(done.deleted.map(i => i.id), ['b', 'b1', 'c', 'b2'])
+    assert.deepEqual(done.state.items.map(i => i.id), ['a'])
+    assert.equal(done.state.pendingDelete, undefined)
+    assert.equal(apply(done.state, [{ op: 'add', title: 'Next' }]).lines[0], 'added d')
+
+    const kept = cancel_delete(r2.state)
+    assert.deepEqual(kept.kept, ['b', 'b1', 'c'])
+    assert.equal(kept.state.items.length, 4)
+    assert.equal(kept.state.pendingDelete, undefined)
   })
 
   it('detects tasks closed at a target depth', () => {

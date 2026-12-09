@@ -311,6 +311,59 @@ test('the person adds and removes notes from the pane and Claude is told', async
   expect(told).toMatch(/removed note n1/)
 })
 
+test('op delete stages several items with their subtrees and removes them only once the person confirms', async ($, on) => {
+  quiet(on)
+  const rows = mock.session(on)
+
+  await run($, [
+    { op: 'add', title: 'Keep me' },
+    { op: 'add', title: 'Clutter' },
+    { op: 'add', title: 'Mistake' },
+    { op: 'add', parent: 'b', title: 'Clutter step' },
+    { op: 'add', parent: 'b1', title: 'Clutter sub-step' },
+  ])
+
+  const asked = await run($, [{ op: 'delete', ids: ['b', 'c', 'zz'] }])
+  expect(asked).toMatch(/skipped: no item zz/)
+  expect(asked).toMatch(/asked the person to confirm deleting b, c, b1, b2/)
+  expect(asked).toMatch(/b \[open\] Clutter/)
+  expect(asked).toMatch(/Awaiting the person's confirmation to delete: b, c, b1, b2/)
+
+  const again = await run($, [{ op: 'delete', id: 'b1' }])
+  expect(again).toMatch(/already awaiting deletion: b1/)
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'vscode' })
+  expect(await ui.find({ key: 'card-delete' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'Claude asks to delete 4 items' })).toBeDefined()
+  await ui.press({ key: 'delete-tasks-yes' })
+  expect(await ui.find({ key: 'card-delete' })).toBeUndefined()
+  expect(await ui.find({ key: 'ref-b' })).toBeUndefined()
+  expect(await ui.find({ key: 'ref-a' })).toBeDefined()
+  await ui.unmount()
+
+  expect(JSON.stringify(rows.appended())).toMatch(/confirmed deleting b, c, b1, b2/)
+
+  const after = await run($, [{ op: 'add', title: 'Next' }])
+  expect(after).toMatch(/added d/)
+  expect(after).not.toMatch(/Clutter|Mistake|Awaiting/)
+})
+
+test('the person keeps items Claude asked to delete, and Claude is told', async ($, on) => {
+  quiet(on)
+  const rows = mock.session(on)
+
+  await run($, [{ op: 'add', title: 'Task' }, { op: 'delete', ids: ['a'] }])
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'vscode' })
+  await ui.press({ key: 'delete-tasks-no' })
+  expect(await ui.find({ key: 'card-delete' })).toBeUndefined()
+  expect(await ui.find({ key: 'ref-a' })).toBeDefined()
+  await ui.unmount()
+
+  expect(JSON.stringify(rows.appended())).toMatch(/declined deleting a/)
+  expect(await run($, [])).not.toMatch(/Awaiting/)
+})
+
 test('the Finalize button gives Claude the close-out rules and asks it to finalize', async ($, on) => {
   quiet(on)
   const rows = mock.session(on)

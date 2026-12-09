@@ -95,7 +95,10 @@ export const TOOL_DESCRIPTION = [
   'hashes, PR numbers or the blocker in note. Ids are fixed for the conversation (a, a1, a2, b, b1, ...);',
   'refer to items by id in replies. Notes hold what is not a task: findings, context, and decisions',
   'once made (op note with kind decision), as n1, n2, ...; op remove deletes a note, and update with a',
-  'note id rewrites its text from note. Each call takes a list of ops and answers the ids, the outline and',
+  'note id rewrites its text from note. Finished or abandoned work is marked done or dropped, not deleted;',
+  'op delete with ids (several at once is fine) asks the person to delete items, each with everything',
+  'under it, for clutter or mistakes: they stay until the person presses Delete in the pane, and the',
+  'outcome arrives as a message. Each call takes a list of ops and answers the ids, the outline and',
   'the notes; a call with no ops reads the pane, the conversation state to read at its start and at the',
   'end of each task.',
 ].join(' ')
@@ -108,9 +111,14 @@ export function build_tool_schema(options: { opsRequired?: boolean; includeSessi
       items: {
         type: 'object',
         properties: {
-          op: { type: 'string', enum: ['add', 'update', 'note', 'remove'] },
+          op: { type: 'string', enum: ['add', 'update', 'note', 'remove', 'delete'] },
           text: { type: 'string', description: 'note: the note text' },
-          id: { type: 'string', description: 'update: the item to change' },
+          id: { type: 'string', description: 'update: the item to change; remove: the note to delete' },
+          ids: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'delete: the items to delete, each with its subtree, once the person confirms in the pane',
+          },
           parent: {
             type: 'string',
             description: 'add: the item that triggered this one, absent only for a new request; update: move it',

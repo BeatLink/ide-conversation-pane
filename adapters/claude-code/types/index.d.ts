@@ -4,6 +4,7 @@ export type {
   AddOp,
   Comment,
   CommentAuthor,
+  DeleteOp,
   Item,
   ItemKind,
   ItemStatus,

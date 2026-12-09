@@ -18,7 +18,9 @@ import {
   awaits_decision,
   branches,
   by_ref,
+  cancel_delete,
   closed_at,
+  confirm_delete,
   commit_message,
   count,
   descendants,
@@ -608,6 +610,33 @@ async function remove_note($: EngineInterface, id: string): Promise<void> {
   await tell($, `The person removed note ${id} from the conversation pane.`)
 }
 
+async function delete_tasks($: EngineInterface): Promise<void> {
+  let deleted: Item[] = []
+  await write_tasks($, s => {
+    const done = confirm_delete(s)
+    deleted = done.deleted
+    return done.state
+  })
+  const gone = new Set(deleted.map(i => i.id))
+  await update($, expanded, list => list.filter(id => !gone.has(id)))
+  await update($, folded, list => list.filter(id => !gone.has(id)))
+  if (deleted.length > 0) {
+    await tell($, `The person confirmed deleting ${deleted.map(i => i.id).join(', ')} from the conversation pane; they are gone.`)
+  }
+}
+
+async function keep_tasks($: EngineInterface): Promise<void> {
+  let kept: string[] = []
+  await write_tasks($, s => {
+    const done = cancel_delete(s)
+    kept = done.kept
+    return done.state
+  })
+  if (kept.length > 0) {
+    await tell($, `The person declined deleting ${kept.join(', ')}; they stay in the conversation pane.`)
+  }
+}
+
 async function delete_conversation($: EngineInterface): Promise<void> {
   await update($, askDelete, () => false)
   await $.command.run({ command: 'delete' })
@@ -725,8 +754,9 @@ export const register: Register = on => {
     const fold_all = () => update($, folded, () => (isAllFolded ? [] : parents))
     const expand_open = () => update($, folded, () => branches(tree).filter(is_finished).map(n => n.id))
 
+    const staged = state.pendingDelete ?? []
     const title_color = (n: Node): string | undefined =>
-      is_closed(n.status) ? undefined : awaits_decision(n) ? 'warning' : 'suggestion'
+      staged.includes(n.id) ? 'error' : is_closed(n.status) ? undefined : awaits_decision(n) ? 'warning' : 'suggestion'
 
     const prose = (item: Item, where: 'tree' | 'list') =>
       explanation_paragraphs(item).map((p, k) => <Text key={`explain-${where}-${item.id}-${k}`}>{p}</Text>)
@@ -871,6 +901,24 @@ export const register: Register = on => {
               <Button key="delete" variant="secondary" label="Delete" onPress={() => update($, askDelete, () => true)} />
             ))}
         </Box>
+        {staged.length > 0 && (
+          <Box key="card-delete" flexDirection="column" gap={1} borderStyle="round" borderColor="error" backgroundColor={HALON.card} paddingX={2} paddingY={1}>
+            <Text bold color="error">
+              {`${HOST.agentName} asks to delete ${staged.length} item${staged.length === 1 ? '' : 's'}`}
+            </Text>
+            {state.items
+              .filter(i => staged.includes(i.id))
+              .map(i => (
+                <Text key={`staged-${i.id}`} wrap="truncate-end">
+                  <Text dimColor>{i.id}</Text> {short(i.title)}
+                </Text>
+              ))}
+            <Box flexDirection="row" gap={1}>
+              <Button key="delete-tasks-yes" variant="primary" label="Delete" onPress={() => delete_tasks($)} />
+              <Button key="delete-tasks-no" variant="secondary" label="Keep" onPress={() => keep_tasks($)} />
+            </Box>
+          </Box>
+        )}
         <Box key="card-tasks" flexDirection="column" gap={1} borderStyle="round" borderColor={HALON.border} backgroundColor={HALON.card} paddingX={2} paddingY={1}>
           <Box flexDirection="row" justifyContent="space-between" alignItems="center" flexWrap="wrap">
             <Box flexDirection="row" gap={2} flexWrap="wrap">

@@ -34,6 +34,8 @@ export type Tasks = {
   counters: Record<string, number>
   notes?: Note[]
   noteCount?: number
+  // items the agent asked to delete, awaiting the person's confirmation in the pane
+  pendingDelete?: string[]
 }
 
 export type Node = Item & { children: Node[] }
@@ -67,8 +69,10 @@ export type UpdateOp = {
 
 export type NoteOp = { op: 'note'; text: string; kind?: NoteKind }
 export type RemoveOp = { op: 'remove'; id: string }
+// asks the person to delete items, each with its whole subtree
+export type DeleteOp = { op: 'delete'; ids?: string[]; id?: string }
 
-export type Op = AddOp | UpdateOp | NoteOp | RemoveOp
+export type Op = AddOp | UpdateOp | NoteOp | RemoveOp | DeleteOp
 
 export type Saved = {
   tasks: Tasks

@@ -142,6 +142,16 @@ html, body {
   background: var(--bg-card);
 }
 
+.card-danger {
+  border-color: var(--text-danger);
+}
+
+.inline-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}
+
 .card-warning {
   border-color: var(--border-warning);
 }

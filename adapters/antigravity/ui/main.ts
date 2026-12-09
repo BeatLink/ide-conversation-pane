@@ -562,6 +562,26 @@ function render(): void {
   tasksCard.append(newTaskForm)
   pane.append(tasksCard)
 
+  // Deletion the agent asked for, awaiting the person
+  const staged = saved.tasks.pendingDelete ?? []
+  if (staged.length > 0) {
+    const delCard = el('div', { className: 'card card-danger' })
+    delCard.append(
+      el('div', { className: 'danger-text' }, el('strong', {}, `${agentName} asks to delete ${staged.length} item${staged.length === 1 ? '' : 's'}`)),
+    )
+    for (const i of saved.tasks.items.filter(x => staged.includes(x.id))) {
+      delCard.append(el('div', {}, el('span', { className: 'ref-id' }, `${i.id} `), short(i.title)))
+    }
+    const actions = el('div', { className: 'inline-actions' })
+    const yesBtn = el('button', { className: 'btn btn-danger', type: 'button' }, 'Delete')
+    yesBtn.onclick = () => void mutate({ type: 'confirm_delete' })
+    const noBtn = el('button', { className: 'btn', type: 'button' }, 'Keep')
+    noBtn.onclick = () => void mutate({ type: 'cancel_delete' })
+    actions.append(yesBtn, noBtn)
+    delCard.append(actions)
+    pane.insertBefore(delCard, tasksCard)
+  }
+
   // Open decisions card
   const decisions = saved.tasks.items.filter(i => i.kind === 'decision' && i.status === 'waiting')
   if (decisions.length > 0) {

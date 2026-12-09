@@ -87,6 +87,39 @@ describe('antigravity/PaneService & FileStore', () => {
       rmSync(dir, { recursive: true, force: true })
     }
   })
+
+  it('stages an agent bulk delete and applies it only when the person confirms in the pane', async () => {
+    const dir = makeTempDir()
+    try {
+      const service = new PaneService(new FileStore(dir))
+      await service.runTasksOps(
+        [
+          { op: 'add', title: 'Keep' },
+          { op: 'add', title: 'Gone' },
+          { op: 'add', parent: 'b', title: 'Gone child' },
+          { op: 'add', title: 'Also gone' },
+        ],
+        'conv-del',
+      )
+      const asked = await service.runTasksOps([{ op: 'delete', ids: ['b', 'c'] }], 'conv-del')
+      assert.match(asked.text, /asked the person to confirm deleting b, b1, c/)
+      assert.equal(asked.snapshot.saved.tasks.items.length, 4)
+
+      const kept = await service.mutate({ type: 'cancel_delete' }, 'conv-del')
+      assert.equal(kept.snapshot.saved.tasks.items.length, 4)
+      assert.equal(kept.snapshot.saved.tasks.pendingDelete, undefined)
+
+      const again = await service.runTasksOps([{ op: 'delete', ids: ['b', 'c'] }], 'conv-del')
+      assert.match(again.text, /declined deleting b, b1, c/)
+      const done = await service.mutate({ type: 'confirm_delete' }, 'conv-del')
+      assert.deepEqual(done.snapshot.saved.tasks.items.map(i => i.id), ['a'])
+
+      const readBack = await service.runTasksOps([], 'conv-del')
+      assert.match(readBack.text, /confirmed deleting b, b1, c/)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 })
 
 describe('antigravity/dist artifacts & hooks', () => {
